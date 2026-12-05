@@ -28,7 +28,7 @@ def run_ytdlp(args, timeout=60):
 # O IP do Render é bloqueado pelo YouTube no cliente padrão (403 na
 # extração do player). Tentamos vários clientes em sequência — alguns
 # (android_vr, tv, mweb) costumam passar sem PO token.
-PLAYER_CLIENTS = [None, "android_vr", "tv", "ios", "mweb", "web_creator", "android"]
+PLAYER_CLIENTS = [None, "android_vr", "mweb"]  # poucos, e falha rápido: o player desiste e tenta outra fonte
 
 def resolve_url(video_id):
     now = time.time()
@@ -42,7 +42,7 @@ def resolve_url(video_id):
         if client:
             args = ["--extractor-args", f"youtube:player_client={client}"] + args
         try:
-            out = run_ytdlp(args, timeout=60)
+            out = run_ytdlp(args, timeout=20)
             url = out.strip().splitlines()[0]
             if url.startswith("http"):
                 _cache_url[video_id] = (url, now + TTL_URL)
