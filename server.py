@@ -4,7 +4,7 @@
 # áudio (não redireciona), porque a URL do googlevideo é amarrada ao IP
 # de quem resolveu — era por isso que a URL direta falhava no celular.
 # Endpoints: GET / (saúde)  GET /search?q=...  GET /stream?id=VIDEO_ID
-import json, subprocess, time
+import json, subprocess, sys, time
 from urllib.parse import quote
 import requests
 from fastapi import FastAPI, Query, Request, Response
@@ -20,23 +20,36 @@ TTL_URL = 4 * 60 * 60
 TTL_SEARCH = 10 * 60
 
 def run_ytdlp(args, timeout=60):
-    r = subprocess.run(["yt-dlp", *args], capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run([sys.executable, "-m", "yt_dlp", *args], capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "yt-dlp falhou")[-300:])
     return r.stdout
+
+# O IP do Render é bloqueado pelo YouTube no cliente padrão (403 na
+# extração do player). Tentamos vários clientes em sequência — alguns
+# (android_vr, tv, mweb) costumam passar sem PO token.
+PLAYER_CLIENTS = [None, "android_vr", "tv", "ios", "mweb", "web_creator", "android"]
 
 def resolve_url(video_id):
     now = time.time()
     hit = _cache_url.get(video_id)
     if hit and hit[1] > now:
         return hit[0]
-    out = run_ytdlp(["-f", "bestaudio/best", "--get-url",
-                     f"https://www.youtube.com/watch?v={video_id}"], timeout=60)
-    url = out.strip().splitlines()[0]
-    if not url.startswith("http"):
-        raise RuntimeError("yt-dlp não devolveu URL de áudio")
-    _cache_url[video_id] = (url, now + TTL_URL)
-    return url
+    last_err = "sem tentativa"
+    for client in PLAYER_CLIENTS:
+        args = ["-f", "bestaudio/best", "--get-url",
+                f"https://www.youtube.com/watch?v={video_id}"]
+        if client:
+            args = ["--extractor-args", f"youtube:player_client={client}"] + args
+        try:
+            out = run_ytdlp(args, timeout=60)
+            url = out.strip().splitlines()[0]
+            if url.startswith("http"):
+                _cache_url[video_id] = (url, now + TTL_URL)
+                return url
+        except Exception as e:
+            last_err = str(e)
+    raise RuntimeError(last_err)
 
 @app.get("/")
 def health():
